@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Singapore Dengue Cluster Map</title>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+<style>
+  :root{
+    --bg: #0f1115;
+    --panel: #ffffff;
+    --panel-border: #e2e2e2;
+    --red-1: #ffd2cc;
+    --red-2: #ff9d8f;
+    --red-3: #ef5a4a;
+    --red-4: #c31f0f;
+    --red-5: #7a0f04;
+    --text-dark: #1c1c1c;
+    --text-muted: #6b6b6b;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    width: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    overscroll-behavior: none;
+  }
+
+  #app {
+    position: relative;
+    height: 100vh;
+    height: 100dvh;
+    width: 100vw;
+    overflow: hidden;
+  }
+
+  #map {
+    position: absolute;
+    inset: 0;
+    background: #dfe6e0;
+  }
+
+  /* ---------- Top bar ---------- */
+  #topbar {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    z-index: 1000;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.55), rgba(0,0,0,0));
+    pointer-events: none;
+  }
+  #topbar * { pointer-events: auto; }
+
+  #title-block {
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+  }
+  #title-block h1 {
+    font-size: 15px;
+    margin: 0;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+  }
+  #title-block p {
+    margin: 2px 0 0;
+    font-size: 11px;
+    font-weight: 400;
+    opacity: 0.9;
+  }
+
+  #status-pill {
+    font-size: 11px;
+    background: rgba(255,255,255,0.92);
+    color: var(--text-dark);
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-weight: 600;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+  }
+  #status-pill.error { color: #b3261e; }
+  #status-pill.loading { color: #555; }
+  #status-pill.ok { color: #146c2e; }
+
+  /* ---------- Floating action buttons ---------- */
+  #controls {
+    position: absolute;
+    right: 10px;
+    bottom: 24px;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: flex-end;
+  }
+
+  .fab {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 20px;
+    color: var(--text-dark);
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+  .fab:active { transform: scale(0.92); background: #f0f0f0; }
+  .fab.locating svg { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- Legend ---------- */
+  #legend {
+    position: absolute;
+    left: 10px;
+    bottom: 24px;
+    z-index: 1000;
+    background: rgba(255,255,255,0.96);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+    padding: 10px 12px;
+    max-width: 210px;
+    font-size: 11.5px;
+    color: var(--text-dark);
+    transition: max-height 0.2s ease, padding 0.2s ease, opacity 0.2s ease;
+    overflow: hidden;
+  }
+  #legend.collapsed {
+    max-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  #legend h3 {
+    margin: 0 0 6px;
+    font-size: 12.5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .legend-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0;
+  }
+  .legend-swatch {
+    border-radius: 50%;
+    flex-shrink: 0;
+    border: 1px solid rgba(0,0,0,0.15);
+  }
+  .legend-note {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid #eee;
+    color: var(--text-muted);
+    font-size: 10.5px;
+    line-height: 1.4;
+  }
+
+  #legend-toggle {
+    background: none;
+    border: none;
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--text-muted);
+    padding: 2px;
+  }
+
+  /* ---------- Popup styling ---------- */
+  .leaflet-popup-content-wrapper {
+    border-radius: 10px;
+  }
+  .popup-title {
+    font-weight: 700;
+    font-size: 13.5px;
+    margin: 0 0 4px;
+    color: var(--text-dark);
+  }
+  .popup-cases {
+    display: inline-block;
+    font-weight: 700;
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    color: #fff;
+    margin-bottom: 6px;
+  }
+  .popup-field {
+    font-size: 11.5px;
+    margin: 3px 0;
+    line-height: 1.4;
+    color: #333;
+  }
+  .popup-field b { color: var(--text-dark); }
+  .popup-link {
+    display: inline-block;
+    margin-top: 6px;
+    font-size: 11.5px;
+    color: #1a5fb4;
+    text-decoration: none;
+  }
+
+  /* ---------- Loading overlay ---------- */
+  #loading-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 2000;
+    background: #eef1ee;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    transition: opacity 0.3s ease;
+  }
+  #loading-overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .spinner {
+    width: 34px;
+    height: 34px;
+    border: 3px solid #ccc;
+    border-top-color: var(--red-4);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  #loading-overlay p {
+    font-size: 13px;
+    color: var(--text-muted);
+    font-family: inherit;
+  }
+
+  /* ---------- Error banner ---------- */
+  #error-banner {
+    position: absolute;
+    top: 60px;
+    left: 10px;
+    right: 10px;
+    z-index: 1500;
+    background: #fdecea;
+    border: 1px solid #f5c2bc;
+    color: #7a1710;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    display: none;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+  }
+  #error-banner.show { display: block; }
+
+  /* ---------- Mobile tweaks ---------- */
+  @media (max-width: 480px) {
+    #title-block h1 { font-size: 13.5px; }
+    #title-block p { font-size: 10px; }
+    #legend { max-width: 160px; font-size: 10.5px; }
+    .fab { width: 40px; height: 40px; font-size: 18px; }
+    #status-pill { font-size: 10px; padding: 4px 8px; }
+  }
+
+  .leaflet-control-attribution {
+    font-size: 9.5px !important;
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <div id="map"></div>
+
+  <div id="loading-overlay">
+    <div class="spinner"></div>
+    <p id="loading-text">Loading dengue cluster data…</p>
+  </div>
+
+  <div id="topbar">
+    <div id="title-block">
+      <h1>🦟 SG Dengue Clusters</h1>
+      <p id="subtitle">Fetching latest data…</p>
+    </div>
+    <div id="status-pill" class="loading">Loading…</div>
+  </div>
+
+  <div id="error-banner"></div>
+
+  <div id="legend">
+    <h3>
+      <span>Cluster severity</span>
+      <button id="legend-toggle" aria-label="Toggle legend">✕</button>
+    </h3>
+    <div class="legend-row"><span class="legend-swatch" style="width:10px;height:10px;background:#ffd2cc;"></span> 1–9 cases</div>
+    <div class="legend-row"><span class="legend-swatch" style="width:14px;height:14px;background:#ff9d8f;"></span> 10–24 cases</div>
+    <div class="legend-row"><span class="legend-swatch" style="width:18px;height:18px;background:#ef5a4a;"></span> 25–49 cases</div>
+    <div class="legend-row"><span class="legend-swatch" style="width:22px;height:22px;background:#c31f0f;"></span> 50–99 cases</div>
+    <div class="legend-row"><span class="legend-swatch" style="width:26px;height:26px;background:#7a0f04;"></span> 100+ cases</div>
+    <div class="legend-row"><span class="legend-swatch" style="width:12px;height:12px;background:#1a73e8;border:2px solid #fff;"></span> Your location</div>
+    <div class="legend-note">Circle size &amp; color = number of reported cases. Tap a circle or shaded outline for details. Data: NEA / data.gov.sg.</div>
+  </div>
+
+  <div id="controls">
+    <div class="fab" id="legend-fab" title="Show legend" style="display:none;">🛈</div>
+    <div class="fab" id="locate-fab" title="Find my location">📍</div>
+    <div class="fab" id="refresh-fab" title="Refresh data">⟳</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var DATASET_ID = "d_dbfabf16158d1b0e1c420627c0819168";
+  var POLL_URL = "https://api-open.data.gov.sg/v1/public/api/datasets/" + DATASET_ID + "/poll-download";
+
+  var SG_CENTER = [1.3521, 103.8198];
+
+  var map = L.map('map', {
+    zoomControl: false,
+    attributionControl: true
+  }).setView(SG_CENTER, 12);
+
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+
+  var clusterLayerGroup = L.layerGroup().addTo(map);
+  var userMarker = null;
+  var userAccuracyCircle = null;
+
+  // ---------------- Helpers ----------------
+
+  function severityColor(caseSize) {
+    if (caseSize >= 100) return '#7a0f04';
+    if (caseSize >= 50) return '#c31f0f';
+    if (caseSize >= 25) return '#ef5a4a';
+    if (caseSize >= 10) return '#ff9d8f';
+    return '#ffd2cc';
+  }
+
+  function severityRadius(caseSize) {
+    // pixel radius for circleMarker, scaled with a floor and ceiling
+    var r = 8 + Math.sqrt(caseSize) * 2.2;
+    return Math.max(8, Math.min(r, 32));
+  }
+
+  function polygonCentroid(latlngs) {
+    // simple average of ring vertices (fine for small local polygons)
+    var ring = latlngs[0];
+    var lat = 0, lng = 0;
+    ring.forEach(function (p) { lat += p[0]; lng += p[1]; });
+    return [lat / ring.length, lng / ring.length];
+  }
+
+  function formatDate(fmelUpdD) {
+    if (!fmelUpdD || fmelUpdD.length < 14) return 'Unknown';
+    var y = fmelUpdD.slice(0, 4), mo = fmelUpdD.slice(4, 6), d = fmelUpdD.slice(6, 8);
+    var h = fmelUpdD.slice(8, 10), mi = fmelUpdD.slice(10, 12);
+    return d + '/' + mo + '/' + y + ' ' + h + ':' + mi;
+  }
+
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function setStatus(text, cls) {
+    var pill = document.getElementById('status-pill');
+    pill.textContent = text;
+    pill.className = cls || '';
+  }
+
+  function showError(msg) {
+    var el = document.getElementById('error-banner');
+    el.textContent = msg;
+    el.classList.add('show');
+  }
+  function hideError() {
+    document.getElementById('error-banner').classList.remove('show');
+  }
+
+  function hideLoadingOverlay() {
+    document.getElementById('loading-overlay').classList.add('hidden');
+  }
+
+  // ---------------- Data loading ----------------
+
+  function loadDengueData() {
+    hideError();
+    setStatus('Loading…', 'loading');
+    document.getElementById('loading-text').textContent = 'Contacting data.gov.sg…';
+
+    fetch(POLL_URL)
+      .then(function (res) {
+        if (!res.ok) throw new Error('poll-download request failed (' + res.status + ')');
+        return res.json();
+      })
+      .then(function (json) {
+        if (json.code !== 0) throw new Error(json.errMsg || 'API returned an error');
+        var downloadUrl = json.data.url;
+        document.getElementById('loading-text').textContent = 'Downloading cluster data…';
+        return fetch(downloadUrl);
+      })
+      .then(function (res) {
+        if (!res.ok) throw new Error('Failed to download GeoJSON (' + res.status + ')');
+        return res.json();
+      })
+      .then(function (geojson) {
+        renderClusters(geojson);
+        setStatus(geojson.features.length + ' active cluster' + (geojson.features.length === 1 ? '' : 's'), 'ok');
+        var totalCases = geojson.features.reduce(function (sum, f) {
+          return sum + (f.properties.CASE_SIZE || 0);
+        }, 0);
+        document.getElementById('subtitle').textContent =
+          totalCases + ' total cases · updated ' + new Date().toLocaleTimeString();
+        hideLoadingOverlay();
+      })
+      .catch(function (err) {
+        console.error(err);
+        setStatus('Error', 'error');
+        showError('Could not load dengue cluster data: ' + err.message + '. Tap refresh to try again.');
+        hideLoadingOverlay();
+      });
+  }
+
+  function renderClusters(geojson) {
+    clusterLayerGroup.clearLayers();
+
+    (geojson.features || []).forEach(function (feature) {
+      var props = feature.properties || {};
+      var caseSize = Number(props.CASE_SIZE) || 0;
+      var color = severityColor(caseSize);
+
+      // Draw the actual cluster polygon outline (subtle)
+      try {
+        var polyLayer = L.geoJSON(feature, {
+          style: {
+            color: color,
+            weight: 1.5,
+            fillColor: color,
+            fillOpacity: 0.18,
+            opacity: 0.7
+          }
+        });
+        polyLayer.addTo(clusterLayerGroup);
+      } catch (e) {
+        // some geometries may be malformed; skip polygon fill but continue
+      }
+
+      // Compute centroid for a severity circle marker
+      var coords = feature.geometry && feature.geometry.coordinates;
+      if (!coords) return;
+
+      var latlngRing;
+      if (feature.geometry.type === 'Polygon') {
+        latlngRing = [coords[0].map(function (c) { return [c[1], c[0]]; })];
+      } else if (feature.geometry.type === 'MultiPolygon') {
+        latlngRing = [coords[0][0].map(function (c) { return [c[1], c[0]]; })];
+      } else {
+        return;
+      }
+
+      var centroid = polygonCentroid(latlngRing);
+
+      var marker = L.circleMarker(centroid, {
+        radius: severityRadius(caseSize),
+        color: '#fff',
+        weight: 1.5,
+        fillColor: color,
+        fillOpacity: 0.85
+      });
+
+      var popupHtml =
+        '<div class="popup-title">' + escapeHtml(props.LOCALITY || 'Unnamed cluster') + '</div>' +
+        '<span class="popup-cases" style="background:' + color + '">' + caseSize + ' case' + (caseSize === 1 ? '' : 's') + '</span>' +
+        (props.HOMES ? '<div class="popup-field"><b>Homes:</b> ' + escapeHtml(props.HOMES) + '</div>' : '') +
+        (props.PUBLIC_PLACES ? '<div class="popup-field"><b>Public places:</b> ' + escapeHtml(props.PUBLIC_PLACES) + '</div>' : '') +
+        (props.CONSTRUCTION_SITES ? '<div class="popup-field"><b>Construction sites:</b> ' + escapeHtml(props.CONSTRUCTION_SITES) + '</div>' : '') +
+        '<div class="popup-field"><b>Last updated:</b> ' + formatDate(props.FMEL_UPD_D) + '</div>' +
+        (props.HYPERLINK ? '<a class="popup-link" href="' + escapeHtml(props.HYPERLINK) + '" target="_blank" rel="noopener">NEA cluster details ↗</a>' : '');
+
+      marker.bindPopup(popupHtml, { maxWidth: 260 });
+      marker.addTo(clusterLayerGroup);
+    });
+  }
+
+  // ---------------- Geolocation ----------------
+
+  function locateUser() {
+    if (!navigator.geolocation) {
+      showError('Geolocation is not supported by this browser.');
+      return;
+    }
+    var fab = document.getElementById('locate-fab');
+    fab.classList.add('locating');
+    fab.textContent = '';
+    fab.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#333" stroke-width="3"><circle cx="12" cy="12" r="9" stroke-dasharray="40 20"/></svg>';
+
+    navigator.geolocation.getCurrentPosition(
+      function (pos) {
+        var latlng = [pos.coords.latitude, pos.coords.longitude];
+
+        if (userMarker) map.removeLayer(userMarker);
+        if (userAccuracyCircle) map.removeLayer(userAccuracyCircle);
+
+        userAccuracyCircle = L.circle(latlng, {
+          radius: pos.coords.accuracy,
+          color: '#1a73e8',
+          fillColor: '#1a73e8',
+          fillOpacity: 0.12,
+          weight: 1
+        }).addTo(map);
+
+        userMarker = L.circleMarker(latlng, {
+          radius: 8,
+          color: '#fff',
+          weight: 2,
+          fillColor: '#1a73e8',
+          fillOpacity: 1
+        }).addTo(map).bindPopup('You are here');
+
+        map.setView(latlng, 15);
+        fab.classList.remove('locating');
+        fab.innerHTML = '📍';
+      },
+      function (err) {
+        fab.classList.remove('locating');
+        fab.innerHTML = '📍';
+        var msg = 'Could not get your location.';
+        if (err.code === 1) msg = 'Location permission denied. Enable it in your browser/device settings to see your position on the map.';
+        else if (err.code === 2) msg = 'Location unavailable right now.';
+        else if (err.code === 3) msg = 'Location request timed out.';
+        showError(msg);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    );
+  }
+
+  // ---------------- UI wiring ----------------
+
+  document.getElementById('locate-fab').addEventListener('click', locateUser);
+  document.getElementById('refresh-fab').addEventListener('click', loadDengueData);
+
+  document.getElementById('legend-toggle').addEventListener('click', function () {
+    document.getElementById('legend').classList.add('collapsed');
+    document.getElementById('legend-fab').style.display = 'flex';
+  });
+  document.getElementById('legend-fab').addEventListener('click', function () {
+    document.getElementById('legend').classList.remove('collapsed');
+    document.getElementById('legend-fab').style.display = 'none';
+  });
+
+  // Auto-collapse legend on very small screens by default
+  if (window.innerWidth < 400) {
+    document.getElementById('legend').classList.add('collapsed');
+    document.getElementById('legend-fab').style.display = 'flex';
+  }
+
+  // ---------------- Init ----------------
+  loadDengueData();
+  // Ask for location automatically on load (best-effort, silently ignored if denied)
+  setTimeout(function () {
+    if (navigator.geolocation) locateUser();
+  }, 600);
+
+})();
+</script>
+
+</body>
+</html>
